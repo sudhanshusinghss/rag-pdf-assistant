@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAG PDF Assistant</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">RAG</div>
+        <div>
+          <h1>RAG PDF Assistant</h1>
+          <p class="subtitle">PyMuPDF · Gemini · PostgreSQL + pgvector</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="health-badge" class="status-pill status-loading">Checking API...</span>
+        <a href="/docs" target="_blank" rel="noreferrer" class="docs-link">API Docs</a>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="sidebar">
+        <section class="panel">
+          <div class="panel-header">
+            <h2>Upload PDF</h2>
+            <span class="hint">Index for Q&amp;A</span>
+          </div>
+          <form id="upload-form" class="upload-form">
+            <label for="pdf-file" class="dropzone" id="dropzone">
+              <input id="pdf-file" type="file" accept=".pdf,application/pdf" required />
+              <span class="dropzone-title" id="file-label">Choose a PDF file</span>
+              <span class="dropzone-sub">or drag &amp; drop here (max 25 MB)</span>
+            </label>
+            <button type="submit" class="btn btn-primary" id="upload-btn">
+              Upload &amp; Index
+            </button>
+          </form>
+          <div id="upload-feedback" class="feedback hidden"></div>
+        </section>
+
+        <section class="panel docs-panel">
+          <div class="panel-header">
+            <h2>Indexed Documents</h2>
+            <button type="button" id="refresh-docs-btn" class="btn-icon" title="Refresh">↻</button>
+          </div>
+          <button type="button" id="scope-all-btn" class="scope-all active">
+            Search across all documents
+          </button>
+          <ul id="documents-list" class="documents-list">
+            <li class="empty-state">Loading documents...</li>
+          </ul>
+        </section>
+      </aside>
+
+      <section class="main-panel">
+        <div class="tabs">
+          <button type="button" class="tab active" data-tab="ask">Ask Documents</button>
+          <button type="button" class="tab" data-tab="summarize">Summarize</button>
+        </div>
+
+        <div id="tab-ask" class="tab-content active">
+          <div class="ask-toolbar">
+            <div class="scope-indicator">
+              Scope: <strong id="active-scope-label">All indexed documents</strong>
+            </div>
+            <label class="topk-control">
+              Top chunks:
+              <select id="top-k-select">
+                <option value="3">3</option>
+                <option value="5" selected>5</option>
+                <option value="8">8</option>
+              </select>
+            </label>
+          </div>
+
+          <div id="qa-thread" class="qa-thread">
+            <div class="welcome-card">
+              <h3>Ask grounded questions about your PDFs</h3>
+              <p>
+                Upload a PDF in the sidebar, then ask a question below. Relevant chunks are
+                retrieved with <code>pgvector</code> cosine similarity and answered by Gemini
+                with exact page citations.
+              </p>
+            </div>
+          </div>
+
+          <form id="ask-form" class="ask-form">
+            <textarea
+              id="question-input"
+              rows="2"
+              placeholder="e.g., How many paid leaves can employees take annually?"
+              required
+            ></textarea>
+            <button type="submit" class="btn btn-primary" id="ask-btn">Ask</button>
+          </form>
+        </div>
+
+        <div id="tab-summarize" class="tab-content">
+          <div class="summarize-mode-toggle">
+            <button type="button" class="mode-btn active" data-mode="pdf">PDF File</button>
+            <button type="button" class="mode-btn" data-mode="text">Raw Text</button>
+          </div>
+
+          <form id="summarize-form" class="summarize-form">
+            <div id="sum-pdf-group" class="form-group">
+              <label for="sum-pdf-file">PDF File</label>
+              <input id="sum-pdf-file" type="file" accept=".pdf,application/pdf" />
+            </div>
+
+            <div id="sum-text-group" class="form-group hidden">
+              <label for="sum-text-input">Text to Summarize</label>
+              <textarea
+                id="sum-text-input"
+                rows="6"
+                placeholder="Paste document text here..."
+              ></textarea>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="sum-length">Length</label>
+                <select id="sum-length">
+                  <option value="short">Short</option>
+                  <option value="medium" selected>Medium</option>
+                  <option value="detailed">Detailed</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="sum-focus">Focus (optional)</label>
+                <input id="sum-focus" type="text" placeholder="e.g., leave policies, key risks" />
+              </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary" id="summarize-btn">
+              Generate Summary
+            </button>
+          </form>
+
+          <div id="summarize-result" class="summary-result hidden"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
+
