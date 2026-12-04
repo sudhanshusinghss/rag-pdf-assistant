@@ -1,20 +1,19 @@
 const state = {
   selectedDocId: null,
-  selectedDocName: null,
+  documents: [],
   summarizeMode: "pdf",
 };
 
-const healthBadge = document.getElementById("health-badge");
-const uploadForm = document.getElementById("upload-form");
-const pdfFileInput = document.getElementById("pdf-file");
+const healthDot = document.getElementById("health-dot");
 const dropzone = document.getElementById("dropzone");
-const fileLabel = document.getElementById("file-label");
-const uploadBtn = document.getElementById("upload-btn");
+const pdfFileInput = document.getElementById("pdf-file");
+const addPdfBtn = document.getElementById("add-pdf-btn");
 const uploadFeedback = document.getElementById("upload-feedback");
 const documentsList = document.getElementById("documents-list");
 const refreshDocsBtn = document.getElementById("refresh-docs-btn");
-const scopeAllBtn = document.getElementById("scope-all-btn");
-const activeScopeLabel = document.getElementById("active-scope-label");
+const scopeSelect = document.getElementById("scope-select");
+
+const welcomeState = document.getElementById("welcome-state");
 const qaThread = document.getElementById("qa-thread");
 const askForm = document.getElementById("ask-form");
 const questionInput = document.getElementById("question-input");
@@ -31,24 +30,20 @@ const sumFocus = document.getElementById("sum-focus");
 const summarizeBtn = document.getElementById("summarize-btn");
 const summarizeResult = document.getElementById("summarize-result");
 
-function showFeedback(el, message, isError = false) {
-  el.textContent = message;
-  el.className = `feedback ${isError ? "error" : "ok"}`;
+function formatDocTitle(filename) {
+  return filename.replace(/\.pdf$/i, "").replace(/[_-]+/g, " ").trim() || filename;
 }
 
-function setScope(docId, filename) {
+function showFeedback(message, isError = false) {
+  uploadFeedback.textContent = message;
+  uploadFeedback.className = `feedback ${isError ? "error" : "ok"}`;
+}
+
+function setScope(docId) {
   state.selectedDocId = docId;
-  state.selectedDocName = filename;
-  scopeAllBtn.classList.toggle("active", docId === null);
-  activeScopeLabel.textContent =
-    docId === null ? "All indexed documents" : `${filename} (ID ${docId})`;
-  renderDocSelection();
-}
-
-function renderDocSelection() {
+  scopeSelect.value = docId === null ? "" : String(docId);
   for (const li of documentsList.querySelectorAll(".doc-item")) {
-    const id = Number(li.dataset.docId);
-    li.classList.toggle("active", id === state.selectedDocId);
+    li.classList.toggle("active", Number(li.dataset.docId) === docId);
   }
 }
 
@@ -56,18 +51,34 @@ async function checkHealth() {
   try {
     const res = await fetch("/health");
     const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Health check failed");
-
+    if (!res.ok) throw new Error();
     if (data.database === "connected") {
-      healthBadge.textContent = "API OK · DB Connected";
-      healthBadge.className = "status-pill status-ok";
+      healthDot.className = "health-dot ok";
+      healthDot.title = "API OK · PostgreSQL + pgvector connected";
     } else {
-      healthBadge.textContent = "API OK · DB Unavailable";
-      healthBadge.className = "status-pill status-warn";
+      healthDot.className = "health-dot warn";
+      healthDot.title = `API OK · DB status: ${data.database}`;
     }
   } catch {
-    healthBadge.textContent = "API Offline";
-    healthBadge.className = "status-pill status-error";
+    healthDot.className = "health-dot err";
+    healthDot.title = "API unreachable";
+  }
+}
+
+function renderScopeDropdown() {
+  const prev = state.selectedDocId;
+  scopeSelect.innerHTML = '<option value="">All documents</option>';
+  for (const doc of state.documents) {
+    const opt = document.createElement("option");
+    opt.value = String(doc.id);
+    opt.textContent = formatDocTitle(doc.filename);
+    scopeSelect.appendChild(opt);
+  }
+  if (prev !== null && state.documents.some((d) => d.id === prev)) {
+    scopeSelect.value = String(prev);
+  } else {
+    state.selectedDocId = state.documents.length > 0 ? state.documents[0].id : null;
+    scopeSelect.value = state.selectedDocId === null ? "" : String(state.selectedDocId);
   }
 }
 
@@ -77,75 +88,97 @@ async function loadDocuments() {
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Could not fetch documents");
 
+    state.documents = data.documents || [];
+    renderScopeDropdown();
     documentsList.innerHTML = "";
-    if (!data.documents || data.documents.length === 0) {
+
+    if (state.documents.length === 0) {
       documentsList.innerHTML =
-        '<li class="empty-state">No PDFs indexed yet. Upload one above.</li>';
+        '<li class="empty-docs">No PDFs uploaded yet.</li>';
       return;
     }
 
-    for (const doc of data.documents) {
+    for (const doc of state.documents) {
       const li = document.createElement("li");
       li.className = "doc-item";
       li.dataset.docId = String(doc.id);
 
-      const meta = document.createElement("div");
-      meta.className = "doc-meta";
+      const left = document.createElement("div");
+      left.className = "doc-left";
+
+      const icon = document.createElement("span");
+      icon.className = "doc-icon";
+      icon.innerHTML =
+        '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>';
+
+      const textWrap = document.createElement("div");
+      textWrap.className = "doc-text";
 
       const name = document.createElement("div");
       name.className = "doc-name";
-      name.textContent = doc.filename;
+      name.textContent = formatDocTitle(doc.filename);
+      name.title = doc.filename;
 
-      const sub = document.createElement("div");
-      sub.className = "doc-sub";
-      sub.textContent = `ID ${doc.id} · ${doc.chunk_count} chunks`;
+      const status = document.createElement("div");
+      status.className = "doc-status";
+      status.textContent = "Ready to ask";
+      status.title = `${doc.chunk_count} indexed chunks`;
 
-      meta.append(name, sub);
+      textWrap.append(name, status);
+      left.append(icon, textWrap);
 
       const actions = document.createElement("div");
       actions.className = "doc-actions";
 
-      const infoBtn = document.createElement("button");
-      infoBtn.type = "button";
-      infoBtn.className = "btn-mini";
-      infoBtn.textContent = "Pages";
-      infoBtn.addEventListener("click", async (e) => {
-        e.stopPropagation();
-        await inspectDocument(doc.id);
-      });
-
       const delBtn = document.createElement("button");
       delBtn.type = "button";
-      delBtn.className = "btn-mini danger";
-      delBtn.textContent = "Delete";
+      delBtn.className = "doc-action-btn delete";
+      delBtn.title = "Delete document";
+      delBtn.textContent = "×";
       delBtn.addEventListener("click", async (e) => {
         e.stopPropagation();
         await deleteDocument(doc.id, doc.filename);
       });
 
-      actions.append(infoBtn, delBtn);
-      li.append(meta, actions);
-      li.addEventListener("click", () => setScope(doc.id, doc.filename));
+      actions.append(delBtn);
+      li.append(left, actions);
+      li.addEventListener("click", () => setScope(doc.id));
       documentsList.appendChild(li);
     }
-    renderDocSelection();
+
+    setScope(state.selectedDocId);
   } catch (err) {
-    documentsList.innerHTML = `<li class="empty-state">${err.message}</li>`;
+    documentsList.innerHTML = `<li class="empty-docs">${err.message}</li>`;
   }
 }
 
-async function inspectDocument(docId) {
+async function uploadPdfFile(file) {
+  if (!file) return;
+  addPdfBtn.disabled = true;
+  addPdfBtn.textContent = "Indexing...";
+  uploadFeedback.className = "feedback hidden";
+
   try {
-    const res = await fetch(`/documents/${docId}`);
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await fetch("/documents/upload", {
+      method: "POST",
+      body: formData,
+    });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Failed to load details");
-    const pagesText = data.pages.length ? data.pages.join(", ") : "none";
+    if (!res.ok) throw new Error(data.detail || "Upload failed");
+
     showFeedback(
-      uploadFeedback,
-      `${data.filename} (ID ${data.id}): ${data.chunk_count} chunks across pages [${pagesText}].`
+      `Indexed "${formatDocTitle(data.document.filename)}" (${data.pages_processed} pages).`
     );
+    state.selectedDocId = data.document.id;
+    await loadDocuments();
   } catch (err) {
-    showFeedback(uploadFeedback, err.message, true);
+    showFeedback(err.message, true);
+  } finally {
+    pdfFileInput.value = "";
+    addPdfBtn.disabled = false;
+    addPdfBtn.textContent = "Add a PDF";
   }
 }
 
@@ -154,17 +187,19 @@ async function deleteDocument(docId, filename) {
     const res = await fetch(`/documents/${docId}`, { method: "DELETE" });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Delete failed");
-    if (state.selectedDocId === docId) setScope(null, null);
-    showFeedback(uploadFeedback, `Deleted ${filename}.`);
+    if (state.selectedDocId === docId) state.selectedDocId = null;
+    showFeedback(`Removed "${formatDocTitle(filename)}".`);
     await loadDocuments();
   } catch (err) {
-    showFeedback(uploadFeedback, err.message, true);
+    showFeedback(err.message, true);
   }
 }
 
+addPdfBtn.addEventListener("click", () => pdfFileInput.click());
 pdfFileInput.addEventListener("change", () => {
-  const file = pdfFileInput.files[0];
-  fileLabel.textContent = file ? file.name : "Choose a PDF file";
+  if (pdfFileInput.files.length > 0) {
+    uploadPdfFile(pdfFileInput.files[0]);
+  }
 });
 
 dropzone.addEventListener("dragover", (e) => {
@@ -180,56 +215,23 @@ dropzone.addEventListener("drop", (e) => {
   e.preventDefault();
   dropzone.classList.remove("dragover");
   if (e.dataTransfer.files.length > 0) {
-    pdfFileInput.files = e.dataTransfer.files;
-    fileLabel.textContent = e.dataTransfer.files[0].name;
+    uploadPdfFile(e.dataTransfer.files[0]);
   }
 });
 
-uploadForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const file = pdfFileInput.files[0];
-  if (!file) return;
-
-  uploadBtn.disabled = true;
-  uploadBtn.textContent = "Indexing PDF...";
-  uploadFeedback.className = "feedback hidden";
-
-  try {
-    const formData = new FormData();
-    formData.append("file", file);
-    const res = await fetch("/documents/upload", {
-      method: "POST",
-      body: formData,
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Upload failed");
-
-    showFeedback(
-      uploadFeedback,
-      `Indexed "${data.document.filename}" (${data.pages_processed} pages, ${data.chunks_created} chunks).`
-    );
-    uploadForm.reset();
-    fileLabel.textContent = "Choose a PDF file";
-    await loadDocuments();
-    setScope(data.document.id, data.document.filename);
-  } catch (err) {
-    showFeedback(uploadFeedback, err.message, true);
-  } finally {
-    uploadBtn.disabled = false;
-    uploadBtn.textContent = "Upload & Index";
-  }
+scopeSelect.addEventListener("change", () => {
+  const val = scopeSelect.value;
+  setScope(val ? Number(val) : null);
 });
 
-scopeAllBtn.addEventListener("click", () => setScope(null, null));
 refreshDocsBtn.addEventListener("click", loadDocuments);
 
-askForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const question = questionInput.value.trim();
+async function submitQuestion(rawQuestion) {
+  const question = rawQuestion.trim();
   if (!question) return;
 
-  const welcome = qaThread.querySelector(".welcome-card");
-  if (welcome) welcome.remove();
+  welcomeState.classList.add("hidden");
+  qaThread.classList.remove("hidden");
 
   const entry = document.createElement("div");
   entry.className = "qa-entry";
@@ -239,15 +241,19 @@ askForm.addEventListener("submit", async (e) => {
   qBubble.textContent = question;
 
   const aBubble = document.createElement("div");
-  aBubble.className = "qa-answer";
+  aBubble.className = "qa-answer loading";
   aBubble.textContent = "Searching documents and generating answer...";
 
   entry.append(qBubble, aBubble);
   qaThread.appendChild(entry);
-  qaThread.scrollTop = qaThread.scrollHeight;
+  qaThread.scrollIntoView({ block: "end", behavior: "smooth" });
 
   questionInput.value = "";
+  questionInput.style.height = "auto";
   askBtn.disabled = true;
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 45000);
 
   try {
     const payload = {
@@ -262,13 +268,28 @@ askForm.addEventListener("submit", async (e) => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      signal: controller.signal,
     });
-    const data = await res.json();
+
+    let data = {};
+    try {
+      data = await res.json();
+    } catch {
+      throw new Error(`Unexpected server response (HTTP ${res.status}).`);
+    }
     if (!res.ok) throw new Error(data.detail || "Question failed");
 
+    aBubble.classList.remove("loading");
     aBubble.textContent = data.answer;
 
     if (data.sources && data.sources.length > 0) {
+      const sec = document.createElement("div");
+      sec.className = "sources-section";
+
+      const title = document.createElement("div");
+      title.className = "sources-title";
+      title.textContent = "Sources";
+
       const grid = document.createElement("div");
       grid.className = "sources-grid";
       for (const src of data.sources) {
@@ -277,9 +298,7 @@ askForm.addEventListener("submit", async (e) => {
 
         const head = document.createElement("div");
         head.className = "source-head";
-        head.textContent = `${src.filename} · Page ${src.page_number} (${Math.round(
-          src.score * 100
-        )}%)`;
+        head.textContent = `${formatDocTitle(src.filename)} · Page ${src.page_number}`;
 
         const excerpt = document.createElement("div");
         excerpt.className = "source-excerpt";
@@ -288,16 +307,48 @@ askForm.addEventListener("submit", async (e) => {
         card.append(head, excerpt);
         grid.appendChild(card);
       }
-      aBubble.appendChild(grid);
+      sec.append(title, grid);
+      aBubble.appendChild(sec);
     }
   } catch (err) {
+    aBubble.classList.remove("loading");
     aBubble.classList.add("error");
-    aBubble.textContent = `Error: ${err.message}`;
+    const msg =
+      err.name === "AbortError"
+        ? "Request timed out after 45s. Please try again."
+        : err.message;
+    aBubble.textContent = `Error: ${msg}`;
   } finally {
+    clearTimeout(timeoutId);
     askBtn.disabled = false;
-    qaThread.scrollTop = qaThread.scrollHeight;
+    entry.scrollIntoView({ block: "end", behavior: "smooth" });
+  }
+}
+
+askForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await submitQuestion(questionInput.value);
+});
+
+questionInput.addEventListener("keydown", async (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    if (!askBtn.disabled && questionInput.value.trim()) {
+      await submitQuestion(questionInput.value);
+    }
   }
 });
+
+questionInput.addEventListener("input", () => {
+  questionInput.style.height = "auto";
+  questionInput.style.height = `${Math.min(questionInput.scrollHeight, 140)}px`;
+});
+
+for (const pill of document.querySelectorAll(".pill-btn")) {
+  pill.addEventListener("click", () => {
+    submitQuestion(pill.dataset.prompt || pill.textContent);
+  });
+}
 
 for (const tab of document.querySelectorAll(".tab")) {
   tab.addEventListener("click", () => {
@@ -356,8 +407,8 @@ summarizeForm.addEventListener("submit", async (e) => {
     if (!res.ok) throw new Error(data.detail || "Summarization failed");
 
     const meta = data.filename
-      ? `File: ${data.filename} (${data.pages} pages) · Model: ${data.model}\n\n`
-      : `Model: ${data.model}\n\n`;
+      ? `${formatDocTitle(data.filename)} (${data.pages} pages)\n\n`
+      : "";
     summarizeResult.textContent = `${meta}${data.summary}`;
     summarizeResult.className = "summary-result";
   } catch (err) {
@@ -371,4 +422,3 @@ summarizeForm.addEventListener("submit", async (e) => {
 
 checkHealth();
 loadDocuments();
-

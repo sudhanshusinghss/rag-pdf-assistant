@@ -5,6 +5,7 @@ import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
+from app.config import Settings
 from app.database import get_db
 from app.main import app
 from app.services import gemini_service, rag_service
@@ -23,7 +24,7 @@ def _sample_pdf_bytes() -> bytes:
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setattr("app.main.init_db", lambda: None)
-    monkeypatch.setattr("app.main.check_db_connection", lambda: True)
+    monkeypatch.setattr("app.main.check_db_connection", lambda: "connected")
 
     def _override_db():
         yield SimpleNamespace()
@@ -32,6 +33,19 @@ def client(monkeypatch):
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+def test_settings_normalizes_cloud_database_urls():
+    s1 = Settings(
+        gemini_api_key="k",
+        database_url="postgres://user:pass@host:5432/db",
+    )
+    s2 = Settings(
+        gemini_api_key="k",
+        database_url="postgresql://user:pass@host:5432/db",
+    )
+    assert s1.database_url == "postgresql+psycopg://user:pass@host:5432/db"
+    assert s2.database_url == "postgresql+psycopg://user:pass@host:5432/db"
 
 
 def test_frontend_served_at_root(client: TestClient):

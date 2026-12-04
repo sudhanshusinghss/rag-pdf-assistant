@@ -12,7 +12,7 @@ Backend RAG (Retrieval-Augmented Generation) service built with **Python 3.12**,
 2. **Question Answering (`POST /ask`)**:
    - Embeds the user question (`RETRIEVAL_QUERY`, 768 dims).
    - Searches `document_chunks` using `pgvector` cosine distance (`<=>`).
-   - Prompts Gemini (`gemini-3.5-flash`) with strictly retrieved chunks and returns the grounded answer with source filenames and page numbers.
+   - Prompts Gemini (`gemini-3.5-flash-lite` by default) with strictly retrieved chunks and returns the grounded answer with source filenames and page numbers.
 3. **Summarization (`POST /summarize/text`, `POST /summarize/pdf`)**:
    - Summarizes raw text or uploaded PDFs in `short`, `medium`, or `detailed` formats.
 

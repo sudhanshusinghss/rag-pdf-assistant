@@ -7,9 +7,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: rag_db
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
-      - pgvector_data:/var/lib/postgresql/data
+      - pgvector_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d rag_db"]
       interval: 5s
@@ -33,4 +33,3 @@ services:
 
 volumes:
   pgvector_data:
-

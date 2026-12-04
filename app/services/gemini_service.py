@@ -1,12 +1,15 @@
+import asyncio
+import logging
 from collections.abc import Sequence
 from functools import lru_cache
 from typing import Any
 
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
 from app.config import settings
 
+logger = logging.getLogger(__name__)
 _EMBED_BATCH_SIZE = 100
 
 
@@ -73,21 +76,49 @@ async def generate_content(
     system_instruction: str | None = None,
     temperature: float = 0.2,
 ) -> str:
-    """Call the configured Gemini chat model and return non-empty text output."""
+    """Call the configured Gemini chat model with timeout and fallback support."""
     client = get_genai_client()
     config = types.GenerateContentConfig(
         system_instruction=system_instruction,
         temperature=temperature,
     )
-    response = await client.aio.models.generate_content(
-        model=settings.gemini_chat_model,
-        contents=prompt,
-        config=config,
-    )
-    text = (response.text or "").strip()
-    if not text:
-        raise RuntimeError("Gemini returned an empty response.")
-    return text
+
+    candidate_models = [settings.gemini_chat_model]
+    if (
+        settings.gemini_fallback_chat_model
+        and settings.gemini_fallback_chat_model not in candidate_models
+    ):
+        candidate_models.append(settings.gemini_fallback_chat_model)
+
+    last_exc: Exception | None = None
+    for index, model_name in enumerate(candidate_models):
+        try:
+            response = await asyncio.wait_for(
+                client.aio.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=config,
+                ),
+                timeout=settings.gemini_request_timeout_seconds,
+            )
+            text = (response.text or "").strip()
+            if not text:
+                raise RuntimeError("Gemini returned an empty response.")
+            return text
+        except (errors.ServerError, TimeoutError) as exc:
+            last_exc = exc
+            if index < len(candidate_models) - 1:
+                logger.warning(
+                    "Model %s failed (%s); falling back to %s.",
+                    model_name,
+                    exc,
+                    candidate_models[index + 1],
+                )
+                continue
+            raise
+
+    assert last_exc is not None
+    raise last_exc
 
 
 async def generate_rag_answer(

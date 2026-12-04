@@ -49,12 +49,22 @@ def init_db() -> None:
     logger.info("Database tables verified/created successfully.")
 
 
-def check_db_connection() -> bool:
-    """Return True if PostgreSQL is reachable."""
+def check_db_connection() -> str:
+    """Return detailed PostgreSQL + pgvector + schema readiness status."""
     try:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
-        return True
+            has_vector = conn.execute(
+                text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
+            ).scalar()
+            if not has_vector:
+                return "pgvector_missing"
+            has_documents = conn.execute(
+                text("SELECT to_regclass('public.documents')")
+            ).scalar()
+            if not has_documents:
+                return "tables_missing"
+        return "connected"
     except Exception as exc:
         logger.warning("Database health check failed: %s", exc)
-        return False
+        return "unavailable"

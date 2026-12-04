@@ -73,3 +73,23 @@ async def test_generate_rag_answer_includes_context_and_page_numbers(monkeypatch
     assert "employee-handbook.pdf | Page 24" in call["contents"]
     assert "using ONLY the supplied document context" in call["config"].system_instruction
 
+
+@pytest.mark.anyio
+async def test_generate_content_falls_back_on_timeout(monkeypatch):
+    calls: list[str] = []
+
+    class _FallbackModels:
+        async def generate_content(self, *, model, contents, config):
+            calls.append(model)
+            if len(calls) == 1:
+                raise TimeoutError("primary timed out")
+            return SimpleNamespace(text="Fallback answer")
+
+    fake_client = SimpleNamespace(aio=SimpleNamespace(models=_FallbackModels()))
+    monkeypatch.setattr(gemini_service, "get_genai_client", lambda: fake_client)
+
+    result = await gemini_service.generate_content("Hello")
+
+    assert result == "Fallback answer"
+    assert len(calls) == 2
+
